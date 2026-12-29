@@ -2595,8 +2595,46 @@ static int chip_spi_run(struct xfel_ctx_t * ctx, uint8_t * cbuf, uint32_t clen)
 	return 0;
 }
 
+static void payload_jmp_to_arm64(struct xfel_ctx_t * ctx, uint32_t addr)
+{
+	static const uint8_t payload[] = {
+		0x50, 0x0f, 0x1c, 0xee,	/* mrc p15, 0, r0, c12, c0, 2 */
+		0x03, 0x00, 0x80, 0xe3,	/* orr r0, r0, #3 */
+		0x50, 0x0f, 0x0c, 0xee,	/* mcr p15, 0, r0, c12, c0, 2 */
+		0x4f, 0xf0, 0x7f, 0xf5,	/* dsb sy */
+		0x6f, 0xf0, 0x7f, 0xf5,	/* isb sy */
+		0x03, 0xf0, 0x20, 0xe3,	/* wfi */
+		0xfd, 0xff, 0xff, 0xea,	/* b .-4 */
+	};
+
+	/* Set CPU0 RVBAR (64-bit) and trigger RMR warm reset into AArch64 */
+	fel_write32(ctx, 0x09010040, addr);
+	fel_write32(ctx, 0x09010044, 0x0);
+	fel_write(ctx, ctx->version.scratchpad, (void *)payload, sizeof(payload));
+	fel_exec(ctx, ctx->version.scratchpad);
+}
+
 static int chip_extra(struct xfel_ctx_t * ctx, int argc, char * argv[])
 {
+	if(argc > 0)
+	{
+		if(!strcmp(argv[0], "exec"))
+		{
+			argc -= 1;
+			argv += 1;
+			if(argc > 0)
+			{
+				if(!strcmp(argv[0], "arm64") && (argc == 2))
+				{
+					uint32_t addr = strtoul(argv[1], NULL, 0);
+					payload_jmp_to_arm64(ctx, addr);
+					return 1;
+				}
+			}
+		}
+	}
+	printf("usage:\r\n");
+	printf("    xfel extra exec arm64 <address>           - Boot arm64 and jump to address\r\n");
 	return 0;
 }
 
